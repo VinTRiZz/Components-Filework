@@ -3,6 +3,7 @@
 #include <Components/Filework/Common.h>
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -47,6 +48,42 @@ protected:
         return content;
     }
 };
+
+namespace {
+
+std::string toUpper(std::string_view input) {
+    std::string result(input);
+    for (char& character : result) {
+        character = static_cast<char>(std::toupper(static_cast<unsigned char>(character)));
+    }
+    return result;
+}
+
+std::string replaceSymbols(std::string_view input) {
+    std::string result(input);
+    for (char& character : result) {
+        switch (character) {
+            case 'a': character = 'A'; break;
+            case 'b': character = 'B'; break;
+            case 'c': character = 'C'; break;
+            case 'x': character = 'X'; break;
+            case 'y': character = 'Y'; break;
+            case 'z': character = 'Z'; break;
+            case '1': character = '0'; break;
+            case '-': character = '_'; break;
+            case ' ': character = '.'; break;
+            default: break;
+        }
+    }
+    return result;
+}
+
+class Components_FileworkCommonSizes
+    : public Components_FileworkCommon
+    , public ::testing::WithParamInterface<std::size_t> {
+};
+
+} // namespace
 
 // ---------------- Filework::Common::getBufferSize ----------------
 
@@ -126,21 +163,21 @@ TEST_F(Components_FileworkCommon, IsWritable_ReadOnlyFile) {
         std::filesystem::perm_options::replace);
 }
 
-// ---------------- Filework::Common::isAccesable ----------------
+// ---------------- Filework::Common::isAccessable ----------------
 
-TEST_F(Components_FileworkCommon, IsAccesable_ExistingFileAndDir) {
+TEST_F(Components_FileworkCommon, IsAccessable_ExistingFileAndDir) {
     createFile("a.txt", "data");
     createDir("subdir");
 
-    auto fileErr = Filework::Common::isAccesable(path("a.txt"));
+    auto fileErr = Filework::Common::isAccessable(path("a.txt"));
     ASSERT_TRUE(fileErr) << fileErr.getDetailText();
 
-    auto dirErr = Filework::Common::isAccesable(path("subdir"));
+    auto dirErr = Filework::Common::isAccessable(path("subdir"));
     ASSERT_TRUE(dirErr) << dirErr.getDetailText();
 }
 
-TEST_F(Components_FileworkCommon, IsAccesable_Missing) {
-    auto err = Filework::Common::isAccesable(path("missing.txt"));
+TEST_F(Components_FileworkCommon, IsAccessable_Missing) {
+    auto err = Filework::Common::isAccessable(path("missing.txt"));
     ASSERT_FALSE(err) << err.getDetailText();
     ASSERT_FALSE(err.getDetailText().empty());
 }
@@ -417,9 +454,9 @@ TEST_F(Components_FileworkCommon, StreamReadFileData_ReadsAllInChunks) {
     std::size_t callCount = 0;
     auto err = Filework::Common::streamReadFileData(
         path("big.txt"),
-        [&out, &callCount](const char* data, std::streamsize count) -> bool {
+        [&out, &callCount](const std::string_view& data, bool) -> bool {
             ++callCount;
-            out.append(data, static_cast<std::size_t>(count));
+            out.append(data.data(), data.size());
             return true;
         });
 
@@ -435,9 +472,9 @@ TEST_F(Components_FileworkCommon, StreamReadFileData_EmptyFile) {
     std::size_t callCount = 0;
     auto err = Filework::Common::streamReadFileData(
         path("empty.txt"),
-        [&out, &callCount](const char* data, std::streamsize count) -> bool {
+        [&out, &callCount](const std::string_view& data, bool) -> bool {
             ++callCount;
-            out.append(data, static_cast<std::size_t>(count));
+            out.append(data.data(), data.size());
             return true;
         });
 
@@ -454,8 +491,8 @@ TEST_F(Components_FileworkCommon, StreamReadFileData_CallbackStopsReading) {
     std::string out;
     auto err = Filework::Common::streamReadFileData(
         path("big.txt"),
-        [&out](const char* data, std::streamsize count) -> bool {
-            out.append(data, static_cast<std::size_t>(count));
+        [&out](const std::string_view& data, bool) -> bool {
+            out.append(data.data(), data.size());
             return false;
         });
 
@@ -468,7 +505,7 @@ TEST_F(Components_FileworkCommon, StreamReadFileData_DirectoryReportsFailure) {
     createDir("subdir");
     auto err = Filework::Common::streamReadFileData(
         path("subdir"),
-        [](const char*, std::streamsize) -> bool { return true; });
+        [](const std::string_view&, bool) -> bool { return true; });
     ASSERT_FALSE(err) << err.getDetailText();
     ASSERT_FALSE(err.getDetailText().empty());
 }
@@ -476,7 +513,7 @@ TEST_F(Components_FileworkCommon, StreamReadFileData_DirectoryReportsFailure) {
 TEST_F(Components_FileworkCommon, StreamReadFileData_MissingReportsFailure) {
     auto err = Filework::Common::streamReadFileData(
         path("missing.txt"),
-        [](const char*, std::streamsize) -> bool { return true; });
+        [](const std::string_view&, bool) -> bool { return true; });
     ASSERT_FALSE(err) << err.getDetailText();
 }
 
@@ -562,3 +599,260 @@ TEST_F(Components_FileworkCommon, StreamWriteFileData_DirectoryReportsFailure) {
     ASSERT_FALSE(err) << err.getDetailText();
     ASSERT_FALSE(err.getDetailText().empty());
 }
+
+// ---------------- streamTransformFileData ----------------
+
+TEST_F(Components_FileworkCommon, StreamTransformFileData_ReplacesDifferentSymbols) {
+    const std::string original = "abcxyz-123 xyz ABC";
+    const std::string expected = "ABCXYZ_023.XYZ.ABC";
+    createFile("symbols.bin", original);
+
+    auto err = Filework::Common::streamTransformFileData(
+        path("symbols.bin"),
+        [](const std::string_view& fileData, std::string& replaceData, bool) -> bool {
+            replaceData = replaceSymbols(fileData);
+            return true;
+        });
+
+    ASSERT_TRUE(err) << err.getDetailText();
+
+    std::string out;
+    err = Filework::Common::readFileData(path("symbols.bin"), out);
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(out, expected);
+    ASSERT_EQ(out.find("abc"), std::string::npos);
+    ASSERT_EQ(out.find("xyz"), std::string::npos);
+    ASSERT_EQ(out.find("-123"), std::string::npos);
+}
+
+TEST_F(Components_FileworkCommon, StreamTransformFileData_ReplacesWholeFileContent) {
+    createFile("target.bin", "old data that must be replaced completely");
+
+    auto err = Filework::Common::streamTransformFileData(
+        path("target.bin"),
+        [](const std::string_view& fileData, std::string& replaceData, bool) -> bool {
+            replaceData = toUpper(fileData);
+            return true;
+        });
+
+    ASSERT_TRUE(err) << err.getDetailText();
+
+    std::string out;
+    err = Filework::Common::readFileData(path("target.bin"), out);
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(out, "OLD DATA THAT MUST BE REPLACED COMPLETELY");
+}
+
+TEST_F(Components_FileworkCommon, StreamTransformFileData_MissingFileReportsFailure) {
+    auto err = Filework::Common::streamTransformFileData(
+        path("missing.bin"),
+        [](const std::string_view&, std::string& replaceData, bool) -> bool {
+            replaceData.clear();
+            return true;
+        });
+    ASSERT_FALSE(err) << err.getDetailText();
+    ASSERT_FALSE(err.getDetailText().empty());
+}
+
+TEST_F(Components_FileworkCommon, StreamTransformFileData_DirectoryReportsFailure) {
+    createDir("subdir");
+    auto err = Filework::Common::streamTransformFileData(
+        path("subdir"),
+        [](const std::string_view&, std::string& replaceData, bool) -> bool {
+            replaceData.clear();
+            return true;
+        });
+    ASSERT_FALSE(err) << err.getDetailText();
+    ASSERT_FALSE(err.getDetailText().empty());
+}
+
+TEST_F(Components_FileworkCommon, StreamTransformFileData_ReadOnlyFileReportsFailure) {
+    createFile("readonly.bin", "data");
+    std::filesystem::permissions(
+        path("readonly.bin"),
+        std::filesystem::perms::owner_read,
+        std::filesystem::perm_options::replace);
+
+    auto err = Filework::Common::streamTransformFileData(
+        path("readonly.bin"),
+        [](const std::string_view&, std::string& replaceData, bool) -> bool {
+            replaceData.clear();
+            return true;
+        });
+    ASSERT_FALSE(err) << err.getDetailText();
+
+    std::filesystem::permissions(
+        path("readonly.bin"),
+        std::filesystem::perms::owner_all,
+        std::filesystem::perm_options::replace);
+}
+
+TEST_F(Components_FileworkCommon, StreamTransformFileData_OversizedReplacementReportsFailure) {
+    const std::string original = "unchanged data";
+    createFile("target.bin", original);
+
+    auto err = Filework::Common::streamTransformFileData(
+        path("target.bin"),
+        [](const std::string_view&, std::string& replaceData, bool) -> bool {
+            replaceData.assign(static_cast<std::size_t>(Filework::Common::getBufferSize()) + 1, 'x');
+            return true;
+        });
+    ASSERT_FALSE(err) << err.getDetailText();
+
+    // Failed transformation must not touch the target file
+    std::string out;
+    auto readErr = Filework::Common::readFileData(path("target.bin"), out);
+    ASSERT_TRUE(readErr) << readErr.getDetailText();
+    ASSERT_EQ(out, original);
+}
+
+TEST_F(Components_FileworkCommon, StreamTransformFileData_CallbackStopsTransformation) {
+    const std::string original = makeContent(90000);
+    createFile("target.bin", original);
+
+    bool firstChunkProcessed = false;
+    std::string processed;
+    auto err = Filework::Common::streamTransformFileData(
+        path("target.bin"),
+        [&firstChunkProcessed, &processed](const std::string_view& fileData, std::string& replaceData, bool) -> bool {
+            if (firstChunkProcessed) {
+                return false;
+            }
+            firstChunkProcessed = true;
+            processed = toUpper(fileData);
+            replaceData = processed;
+            return true;
+        });
+
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_FALSE(processed.empty());
+    ASSERT_LT(processed.size(), original.size());
+
+    std::string out;
+    err = Filework::Common::readFileData(path("target.bin"), out);
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(out, processed);
+}
+
+// ---------------- Small / medium / large files ----------------
+// Sizes: 10 bytes (small), 3000 bytes (medium), 90000 bytes (large)
+
+TEST_P(Components_FileworkCommonSizes, SaveAndReadRoundTrip) {
+    const std::size_t size = GetParam();
+    const std::string content = makeContent(size);
+
+    auto err = Filework::Common::saveFileData(path("sized.bin"), content);
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(std::filesystem::file_size(path("sized.bin")), size);
+
+    std::string out;
+    err = Filework::Common::readFileData(path("sized.bin"), out);
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(out.size(), size);
+    ASSERT_EQ(out, content);
+}
+
+TEST_P(Components_FileworkCommonSizes, AppendKeepsExistingAndAddsNewData) {
+    const std::size_t size = GetParam();
+    const std::string content = makeContent(size);
+
+    auto err = Filework::Common::saveFileData(path("sized.bin"), content);
+    ASSERT_TRUE(err) << err.getDetailText();
+    err = Filework::Common::appendFileData(path("sized.bin"), content);
+    ASSERT_TRUE(err) << err.getDetailText();
+
+    ASSERT_EQ(std::filesystem::file_size(path("sized.bin")), size * 2);
+
+    std::string out;
+    err = Filework::Common::readFileData(path("sized.bin"), out);
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(out, content + content);
+}
+
+TEST_P(Components_FileworkCommonSizes, StreamReadReturnsAllData) {
+    const std::size_t size = GetParam();
+    const std::string content = makeContent(size);
+    createFile("sized.bin", content);
+
+    std::string out;
+    std::size_t callCount = 0;
+    auto err = Filework::Common::streamReadFileData(
+        path("sized.bin"),
+        [&out, &callCount](const std::string_view& fileData, bool) -> bool {
+            ++callCount;
+            out.append(fileData.data(), fileData.size());
+            return true;
+        });
+
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(out.size(), size);
+    ASSERT_EQ(out, content);
+    ASSERT_GE(callCount, 1u);
+    if (size > static_cast<std::size_t>(Filework::Common::getBufferSize())) {
+        ASSERT_GT(callCount, 1u);
+    }
+}
+
+TEST_P(Components_FileworkCommonSizes, StreamWriteReplacesFileData) {
+    const std::size_t size = GetParam();
+    const std::string content = makeContent(size);
+    createFile("sized.bin", "old data");
+
+    std::size_t written = 0;
+    auto err = Filework::Common::streamWriteFileData(
+        path("sized.bin"),
+        [&content, &written](char* writableBuffer, std::streamsize& writeCount) -> bool {
+            const auto bytesLeft = std::min<std::size_t>(
+                static_cast<std::size_t>(Filework::Common::getBufferSize()),
+                content.size() - written);
+            std::copy_n(content.data() + written, bytesLeft, writableBuffer);
+            written += bytesLeft;
+            writeCount = static_cast<std::streamsize>(bytesLeft);
+            return bytesLeft > 0;
+        });
+
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(std::filesystem::file_size(path("sized.bin")), size);
+
+    std::string out;
+    err = Filework::Common::readFileData(path("sized.bin"), out);
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(out, content);
+}
+
+TEST_P(Components_FileworkCommonSizes, StreamTransformReplacesAllSymbols) {
+    const std::size_t size = GetParam();
+    const std::string content = makeContent(size);
+    const std::string expected = toUpper(content);
+    createFile("sized.bin", content);
+
+    std::size_t callCount = 0;
+    auto err = Filework::Common::streamTransformFileData(
+        path("sized.bin"),
+        [&callCount](const std::string_view& fileData, std::string& replaceData, bool) -> bool {
+            ++callCount;
+            replaceData = toUpper(fileData);
+            return true;
+        });
+
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_GE(callCount, 1u);
+    if (size > static_cast<std::size_t>(Filework::Common::getBufferSize())) {
+        ASSERT_GT(callCount, 1u);
+    }
+    ASSERT_EQ(std::filesystem::file_size(path("sized.bin")), size);
+
+    std::string out;
+    err = Filework::Common::readFileData(path("sized.bin"), out);
+    ASSERT_TRUE(err) << err.getDetailText();
+    ASSERT_EQ(out.size(), size);
+    ASSERT_EQ(out, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    SmallMediumLarge,
+    Components_FileworkCommonSizes,
+    ::testing::Values(std::size_t{10}, std::size_t{3000}, std::size_t{90000}),
+    [](const ::testing::TestParamInfo<Components_FileworkCommonSizes::ParamType>& info) {
+        return std::to_string(info.param) + "Bytes";
+    });
