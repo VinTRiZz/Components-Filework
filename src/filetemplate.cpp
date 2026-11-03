@@ -38,7 +38,7 @@ ExtraClasses::ErrorObject FileTemplate::saveFile(const std::string_view &filePat
     if (!prepareResult.isOk()) { return prepareResult; }
 
     // Check file for validance
-    auto isacc = Common::isAccesable(filePath);
+    auto isacc = Common::isAccessable(filePath);
     if (!isacc.isOk()) {
         return isacc;
     }
@@ -95,7 +95,7 @@ ExtraClasses::ErrorObject FileTemplate::readFile(const std::string_view &filePat
     if (!prepareResult.isOk()) { return prepareResult; }
 
     // Check file for validance
-    auto isacc = Common::isAccesable(filePath);
+    auto isacc = Common::isAccessable(filePath);
     if (!isacc.isOk()) {
         return isacc;
     }

@@ -78,7 +78,10 @@ void TemporaryFile::setSecureMode(bool isEnabled)
 void TemporaryFile::accept() noexcept(false) {
     if (m_targetFilePath.empty()) { return; }
     m_file.flush();
-    std::filesystem::copy_file(m_tmpFilePath, m_targetFilePath, std::filesystem::copy_options::overwrite_existing);
+    m_file.close();
+    std::filesystem::remove(m_targetFilePath);
+    std::filesystem::rename(m_tmpFilePath, m_targetFilePath);
+    openTmpFile();
 }
 
 std::string_view TemporaryFile::getFilename() const
