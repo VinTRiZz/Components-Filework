@@ -1,22 +1,34 @@
 #include "common.hpp"
 
-#include <Components/Logger/Logger.h>
+#include "temporaryfile.hpp"
 
 #include <cstring>
 #include <regex>
-
-#if (__cplusplus >= 201701UL)
 #include <filesystem>
+
 namespace stdfs = std::filesystem;
-#else
-#include <experimental/filesystem>
-namespace stdfs = std::experimental::filesystem;
-#endif // C++17
 
 namespace Filework::Common
 {
 
-std::vector<std::string> getContentNames(const std::string &dirPath, const std::string nameFilterRegexp)
+std::streamsize getBufferSize() {
+    return COMPONENTS_READ_BUFFER_SIZE;
+}
+
+std::vector<std::string> getContentPaths(const std::string_view &dirPath)
+{
+    if (!stdfs::exists(dirPath) || !stdfs::is_directory(dirPath))
+        return {};
+
+    std::vector<std::string> result;
+    auto dirIt = stdfs::directory_iterator(dirPath);
+    for (const stdfs::directory_entry& entry : dirIt)
+        result.push_back(entry.path());
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
+std::vector<std::string> getContentNames(const std::string_view &dirPath, const std::string nameFilterRegexp)
 {
     if (!stdfs::exists(dirPath) || !stdfs::is_directory(dirPath))
         return {};
@@ -35,25 +47,66 @@ std::vector<std::string> getContentNames(const std::string &dirPath, const std::
     return result;
 }
 
-std::vector<std::string> getContentPaths(const std::string &dirPath)
-{
-    if (!stdfs::exists(dirPath) || !stdfs::is_directory(dirPath))
-        return {};
 
-    std::vector<std::string> result;
-    auto dirIt = stdfs::directory_iterator(dirPath);
-    for (const stdfs::directory_entry& entry : dirIt)
-        result.push_back(entry.path());
-    std::sort(result.begin(), result.end());
-    return result;
+// ============================================================ //
+
+bool isReadable(const std::string_view &objectPath)
+{
+    const auto p = stdfs::status(objectPath).permissions();
+    return (stdfs::perms::none !=
+            (p & (stdfs::perms::owner_read | stdfs::perms::group_read | stdfs::perms::others_read)));
 }
 
-bool objectExist(const std::string &objectPath)
+bool isWritable(const std::string_view &objectPath)
+{
+    // Can be created
+    const auto parentPerms = stdfs::status(objectPath).permissions();
+    auto isParentWritable = (stdfs::perms::none !=
+            (parentPerms & (stdfs::perms::owner_write | stdfs::perms::group_write | stdfs::perms::others_write)));
+    if (!stdfs::exists(objectPath)) {
+        return isParentWritable;
+    }
+
+    // Can be written
+    const auto p = stdfs::status(objectPath).permissions();
+    return (stdfs::perms::none !=
+            (p & (stdfs::perms::owner_write | stdfs::perms::group_write | stdfs::perms::others_write)));
+}
+
+ExtraClasses::ErrorObject isAccesable(const std::string_view &objectPath)
+{
+    std::error_code ec;
+    const auto st = stdfs::status(objectPath, ec);
+
+    if (ec == std::errc::permission_denied) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Permission denied (parent directory or file). Path: \"") + std::string(objectPath) + "\""};
+    }
+
+    if (ec) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Filesystem error. Path: \"") +
+                    std::string(objectPath) + "\", error: " + ec.message()};
+    }
+
+    if (st.type() == stdfs::file_type::not_found) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Filesystem error. Path: \"") +
+                    std::string(objectPath) + "\", error: " + ec.message()};
+    }
+    if (st.type() == stdfs::file_type::unknown) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Invalid permissions. Path: \"") + std::string(objectPath) + "\""};
+    }
+    return ExtraClasses::Ok;
+}
+
+bool objectExist(const std::string_view &objectPath)
 {
     return stdfs::exists(objectPath);
 }
 
-bool contains(const std::string &dirPath, const std::string &fileName)
+bool contains(const std::string_view &dirPath, const std::string_view &fileName)
 {
     if (!stdfs::exists(dirPath) || !stdfs::is_directory(dirPath))
         return false;
@@ -67,111 +120,193 @@ bool contains(const std::string &dirPath, const std::string &fileName)
     return false;
 }
 
-int16_t objectCount(const std::string &dirPath)
+
+// ============================================================ //
+
+
+int16_t objectCount(const std::string_view &dirPath)
 {
     if (!stdfs::exists(dirPath) || !stdfs::is_directory(dirPath))
         return 0;
 
     int16_t objCount = 0;
     auto dirIt = stdfs::directory_iterator(dirPath);
-    for (const stdfs::directory_entry& entry : dirIt)
-    {
+    for (const stdfs::directory_entry& entry : dirIt) {
         objCount++;
     }
     return objCount;
 }
 
-int16_t filesCount(const std::string &dirPath)
+int16_t fileCount(const std::string_view &dirPath)
 {
     if (!stdfs::exists(dirPath) || !stdfs::is_directory(dirPath))
         return 0;
 
     int16_t fileCount = 0;
     auto dirIt = stdfs::directory_iterator(dirPath);
-    for (const stdfs::directory_entry& entry : dirIt)
-    {
+    for (const stdfs::directory_entry& entry : dirIt) {
         if (stdfs::is_regular_file(entry))
             fileCount++;
     }
     return fileCount;
 }
 
-int16_t dirsCount(const std::string &dirPath)
+int16_t dirCount(const std::string_view &dirPath)
 {
     if (!stdfs::exists(dirPath) || !stdfs::is_directory(dirPath))
         return 0;
 
     int16_t dirCount = 0;
     auto dirIt = stdfs::directory_iterator(dirPath);
-    for (const stdfs::directory_entry& entry : dirIt)
-    {
+    for (const stdfs::directory_entry& entry : dirIt) {
         if (stdfs::is_directory(entry))
             dirCount++;
     }
     return dirCount;
 }
 
-bool readFileData(const std::string &filePath, std::string &output)
+
+// ============================================================ //
+
+
+ExtraClasses::ErrorObject readFileData(const std::string_view &filePath, std::string &output)
 {
+    auto isacc = isAccesable(filePath);
+    if (!isacc.isOk()) { return isacc; }
+    if (!isReadable(filePath)) { return {ExtraClasses::SystemFileError, std::string("File not readable: ") + std::string(filePath)}; }
     output.clear();
-    output.reserve(std::filesystem::file_size(filePath));
-
-    std::ifstream ifile;
-    ifile.exceptions(std::ifstream::failbit | std::ifstream::badbit);
-
-    ifile.open(filePath, std::ios_base::in | std::ios_base::binary);
-    if (!ifile.is_open()) {
-        return false;
+    std::error_code sizeError;
+    const auto expectedSize = stdfs::file_size(filePath, sizeError);
+    if (!sizeError) {
+        output.reserve(expectedSize);
     }
-
-    const uint16_t BUFFER_SIZE = 1024;
-    char buffer[BUFFER_SIZE];
-
-    size_t bytesRead = ifile.readsome(buffer, BUFFER_SIZE);
-    output.append(buffer, bytesRead);
-    while (bytesRead > 0) {
-        bytesRead = ifile.readsome(buffer, BUFFER_SIZE);
-        output.append(buffer, bytesRead);
-    }
-    return true;
+    return streamReadFileData(filePath, [&output](const char* readBuffer, std::streamsize readCount) -> bool {
+        output.append(readBuffer, readCount);
+        return true;
+    });
 }
 
-bool saveFileData(const std::string &filePath, const std::string &input)
+ExtraClasses::ErrorObject saveFileData(const std::string_view &filePath, const std::string_view &input)
 {
-    std::ofstream ofile;
-    ofile.exceptions(std::ifstream::failbit | std::ifstream::badbit);
+    std::size_t currentInputPos {};
+    return streamWriteFileData(filePath, [&input, &currentInputPos](char* writableBuffer, std::streamsize& writeCount) -> bool {
+        auto bytesLeft = std::min(static_cast<std::size_t>(COMPONENTS_READ_BUFFER_SIZE), input.size() - currentInputPos);
+        std::copy_n(input.data() + currentInputPos, bytesLeft, writableBuffer);
+        currentInputPos += bytesLeft;
+        writeCount = static_cast<std::streamsize>(bytesLeft);
+        return bytesLeft > 0;
+    });
+}
 
-    ofile.open(filePath, std::ios_base::out | std::ios_base::binary);
-    if (!ofile.is_open()) {
-        return false;
+ExtraClasses::ErrorObject appendFileData(const std::string_view &filePath, const std::string_view &input)
+{
+    try {
+        std::ofstream oFile;
+        oFile.exceptions(std::ios::failbit);
+        oFile.open(std::string(filePath), std::ios_base::app | std::ios_base::out | std::ios_base::binary);
+        if (!oFile.is_open()) {
+            return {ExtraClasses::SystemFileError, "Failed to open file for appending"};
+        }
+        oFile.write(input.data(), input.size());
+        oFile.flush();
+        oFile.close();
+    } catch (const std::exception& ex) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Failed to append file data: ") + ex.what()};
     }
-    ofile << input;
-    ofile.flush();
-    return true;
+    return ExtraClasses::Ok;
 }
 
-bool replaceFileData(const std::string &filePath, const std::string &dataString)
-{
-   std::fstream cardFile(filePath, std::ios_base::trunc | std::ios_base::out);
-   if (!cardFile.is_open()) {
-       return false;
-   }
 
-   cardFile << dataString;
-   cardFile.close();
-   return true;
+// ============================================================ //
+
+
+ExtraClasses::ErrorObject streamReadFileData(const std::string_view &filePath, fileReadCbk_t &&readCbk)
+{
+    // Check file for validance
+    auto isacc = isAccesable(filePath);
+    if (!isacc.isOk()) {
+        return isacc;
+    }
+    if (stdfs::status(filePath).type() == stdfs::file_type::directory) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Is directory. Path: \"") + std::string(filePath) + "\""};
+    }
+    if (!isReadable(filePath)) {
+        return {ExtraClasses::SystemFileError,
+                std::string("File not readable. Path: \"") + std::string(filePath) + "\""};
+    }
+
+    std::ifstream iFile;
+    iFile.open(std::string(filePath), std::ios::binary | std::ios::in);
+    if (!iFile.is_open()) {
+        return {ExtraClasses::SystemFileError,
+                std::string("File open error. Path: \"") + std::string(filePath) + "\""};
+    }
+
+    // If error with size occurs here, set COMPONENTS_READ_BUFFER_SIZE in CMake to 65535 or other size
+    std::array<char, COMPONENTS_READ_BUFFER_SIZE> buffer;
+    while (iFile) {
+        iFile.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        const std::streamsize bytesRead = iFile.gcount();
+
+        if ((bytesRead <= 0) || !readCbk(buffer.data(), bytesRead)) {
+            break;
+        }
+    }
+    if (iFile.bad()) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Critical I/O error. Path: \"") + std::string(filePath) + "\""};
+    }
+    if (iFile.fail() && !iFile.eof()) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Logical read error. Path: \"") + std::string(filePath) + "\""};
+    }
+    return ExtraClasses::Ok;
 }
 
-bool appendFileData(const std::string &filePath, const std::string &dataString)
+ExtraClasses::ErrorObject streamWriteFileData(const std::string_view &filePath, fileWriteCbk_t &&writeCbk, bool isSecureWrite)
 {
-   std::fstream cardFile(filePath, std::ios_base::app | std::ios_base::out);
-   if (!cardFile.is_open()) {
-       return false;
-   }
+    // Check file for validance
+    if (stdfs::status(filePath).type() == stdfs::file_type::directory) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Is directory. Path: \"") + std::string(filePath) + "\""};
+    }
+    if (!isWritable(filePath)) {
+        return {ExtraClasses::SystemFileError,
+                std::string("File not readable. Path: \"") + std::string(filePath) + "\""};
+    }
 
-   cardFile << dataString;
-   cardFile.close();
-   return true;
+    TemporaryFile oFile;
+    oFile.setSecureMode(isSecureWrite);
+    if (!oFile.setTargetFile(std::string(filePath), false)) {
+        return {ExtraClasses::SystemFileError, "Failed to setup temporary file"};
+    }
+
+    // If error with size occurs here, set COMPONENTS_READ_BUFFER_SIZE in CMake to 8192 or other
+    std::array<char, COMPONENTS_READ_BUFFER_SIZE> buffer;
+    while (!oFile.eof()) {
+        std::streamsize writableByteCount {};
+        if (!writeCbk(buffer.data(), writableByteCount)) {
+            break;
+        }
+        if (writableByteCount > COMPONENTS_READ_BUFFER_SIZE) {
+            return {ExtraClasses::SystemFileError,
+                    std::string("Invalid byte count to save. Path: \"") + std::string(filePath) + "\""};
+        }
+        oFile.write(buffer.data(), writableByteCount);
+        oFile.flush();
+    }
+    if (oFile.bad()) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Critical I/O error. Path: \"") + std::string(filePath) + "\""};
+    }
+    if (oFile.fail() && !oFile.eof()) {
+        return {ExtraClasses::SystemFileError,
+                std::string("Logical read error. Path: \"") + std::string(filePath) + "\""};
+    }
+    oFile.accept();
+    return ExtraClasses::Ok;
 }
 
 }

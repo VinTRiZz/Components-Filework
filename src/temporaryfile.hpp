@@ -35,11 +35,11 @@ public:
     bool setTargetFile(const std::string& targetFile, bool copyContents = true);
 
     /**
-     * @brief setZerofill   Enable zero-filling (replace all data with zeros before remove)
+     * @brief setSecureMode   Enable security features to safely write data
      * @param isEnabled
      * @note Mostly for security purposes
      */
-    void setZerofill(bool isEnabled);
+    void setSecureMode(bool isEnabled);
 
     /**
      * @brief accept Write changes into a target file
@@ -59,19 +59,28 @@ public:
      */
     std::string_view getTargetFilename() const;
 
-    /**
-     * @brief seekg Set current position of a cursor in file
-     * @param pos
-     * @param moveDir   Same logic as in std::fstream
-     * @return          true if temporary file is correctly inited
-     */
+    // std::fstream interface copy
     bool seekg(std::size_t pos, const std::ios_base::seekdir &moveDir = std::ios_base::cur);
-
-    /**
-     * @brief tellg Get current position of a cursor in a file
-     * @return
-     */
     std::size_t tellg();
+    bool eof() const;
+    bool bad() const;
+    bool fail() const;
+    void clearBadbit();
+    void flush();
+    std::streamsize readsome(char* output, const std::streamsize byteCount);
+    TemporaryFile& write(const char* input, const std::streamsize byteCount);
+
+    template <typename InputT>
+    TemporaryFile& operator <<(InputT&& val) {
+        m_file << val;
+        return *this;
+    }
+
+    template <typename OutputT>
+    TemporaryFile& operator >>(OutputT& val) {
+        m_file >> val;
+        return *this;
+    }
 
     /**
      * @brief empty Return true if file size is 0
@@ -86,49 +95,6 @@ public:
     std::size_t size() const;
 
     /**
-     * @brief operator << Same as std::fstream operator
-     * @param val
-     * @return
-     */
-    template <typename InputT>
-    TemporaryFile& operator <<(InputT&& val) {
-        m_file << val;
-        return *this;
-    }
-
-    /**
-     * @brief operator >> Same as std::fstream operator
-     * @param val
-     * @return
-     */
-    template <typename OutputT>
-    TemporaryFile& operator >>(OutputT& val) {
-        m_file >> val;
-        return *this;
-    }
-
-    /**
-     * @brief write     Same as std::fstream write
-     * @param input     Input string
-     * @param byteCount Byte count to write
-     * @return
-     */
-    TemporaryFile& write(const char* input, const std::streamsize byteCount);
-
-    /**
-     * @brief flush     Same as std::fstream flush
-     */
-    void flush();
-
-    /**
-     * @brief readsome  Same as std::fstream readsome
-     * @param output    Output array
-     * @param byteCount Byte count to read
-     * @return
-     */
-    std::streamsize readsome(char* output, const std::streamsize byteCount);
-
-    /**
      * @brief clearFileData Wipes all data written to file (reopen it using TRUNCATE)
      */
     void clearFileData() noexcept(false);
@@ -136,7 +102,7 @@ public:
 private:
     std::string     m_targetFilePath    {};
     std::string     m_tmpFilePath       {createRandomString(16)};
-    bool            m_isZerofillEnabled {false}; // Security
+    bool            m_isSecureMode      {false};
     std::fstream    m_file;
     std::unique_ptr<bool, std::function<void(bool*)> > m_fileDeleter; // Deletes file
 

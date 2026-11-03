@@ -40,31 +40,33 @@ TEST(Components_Filework, IniRead) {
 
 TEST(Components_Filework, IniWrite) {
     const std::string testfilePath {"test.txt"};
-    std::unique_ptr<bool, std::function<void(bool*)> > m_fileDeleter = {
-        reinterpret_cast<bool*>(1),
-        [&](bool*){
-            try {
-                std::filesystem::remove(testfilePath);
-            } catch (...) {
-                // ignore exceptions here
-            }
-        }
-    }; // Deletes file
-
     {
-        std::ofstream tmpFile(testfilePath);
-        tmpFile << TEST_INI_DATA;
-        tmpFile.flush();
+        std::unique_ptr<bool, std::function<void(bool*)> > m_fileDeleter = {
+            reinterpret_cast<bool*>(1),
+            [&](bool*){
+                try {
+                    std::filesystem::remove(testfilePath);
+                } catch (...) {
+                    // ignore exceptions here
+                }
+            }
+        }; // Deletes file
+
+        {
+            std::ofstream tmpFile(testfilePath);
+            tmpFile << TEST_INI_DATA;
+            tmpFile.flush();
+        }
+
+        IniFileParser parser;
+        ASSERT_TRUE(parser.read(testfilePath, true)) << parser.getLastErrorText();
+        checkValues(parser);
+
+        ASSERT_TRUE(parser.write("test_inifwrite.ini")) << parser.getLastErrorText();
+
+        std::string tmpOutput;
+        ASSERT_TRUE(Common::readFileData("test_inifwrite.ini", tmpOutput));
+        std::filesystem::remove("test_inifwrite.ini");
+        ASSERT_EQ(TEST_INI_EXPECTED_DATA, tmpOutput);
     }
-
-    IniFileParser parser;
-    ASSERT_TRUE(parser.read(testfilePath, true)) << parser.getLastErrorText();
-    checkValues(parser);
-
-    ASSERT_TRUE(parser.write("test_inifwrite.ini")) << parser.getLastErrorText();
-
-    std::string tmpOutput;
-    ASSERT_TRUE(Common::readFileData("test_inifwrite.ini", tmpOutput));
-    std::filesystem::remove("test_inifwrite.ini");
-    ASSERT_EQ(TEST_INI_EXPECTED_DATA, tmpOutput);
 }

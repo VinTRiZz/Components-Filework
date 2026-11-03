@@ -70,9 +70,9 @@ bool TemporaryFile::setTargetFile(const std::string &targetFile, bool copyConten
     return true;
 }
 
-void TemporaryFile::setZerofill(bool isEnabled)
+void TemporaryFile::setSecureMode(bool isEnabled)
 {
-    m_isZerofillEnabled = isEnabled;
+    m_isSecureMode = isEnabled;
 }
 
 void TemporaryFile::accept() noexcept(false) {
@@ -105,19 +105,24 @@ std::size_t TemporaryFile::tellg()
     return m_file.tellg();
 }
 
-bool TemporaryFile::empty() const
+bool TemporaryFile::eof() const
 {
-    return (0 == size());
+    return m_file.eof();
 }
 
-std::size_t TemporaryFile::size() const
+bool TemporaryFile::bad() const
 {
-    return std::filesystem::file_size(m_tmpFilePath);
+    return m_file.bad();
 }
 
-TemporaryFile &TemporaryFile::write(const char *input, const std::streamsize byteCount) {
-    m_file.write(input, byteCount);
-    return *this;
+bool TemporaryFile::fail() const
+{
+    return m_file.fail();
+}
+
+void TemporaryFile::clearBadbit()
+{
+    m_file.clear();
 }
 
 void TemporaryFile::flush()
@@ -128,6 +133,21 @@ void TemporaryFile::flush()
 std::streamsize TemporaryFile::readsome(char *output, const std::streamsize byteCount)
 {
     return m_file.readsome(output, byteCount);
+}
+
+TemporaryFile &TemporaryFile::write(const char *input, const std::streamsize byteCount) {
+    m_file.write(input, byteCount);
+    return *this;
+}
+
+bool TemporaryFile::empty() const
+{
+    return (0 == size());
+}
+
+std::size_t TemporaryFile::size() const
+{
+    return std::filesystem::file_size(m_tmpFilePath);
 }
 
 void TemporaryFile::clearFileData() noexcept(false)
@@ -159,7 +179,7 @@ void TemporaryFile::wipeData()
         return;
     }
 
-    if (!m_isZerofillEnabled) {
+    if (!m_isSecureMode) {
         if (m_file.is_open()) {
             m_file.close();
         }
@@ -183,7 +203,6 @@ void TemporaryFile::wipeData()
 void TemporaryFile::openTmpFile() noexcept(false)
 {
     if (m_file.is_open()) { return; }
-    m_file.exceptions(std::ios::failbit);
     try {
         if (std::filesystem::exists(m_tmpFilePath)) {
             m_file.open(m_tmpFilePath, OPENFLAGS & ~std::ios_base::trunc);
