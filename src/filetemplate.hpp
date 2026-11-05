@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <unordered_map>
 
@@ -13,6 +14,11 @@ namespace Filework {
 
 /**
  * @brief The FileTemplate class File
+ *
+ * File layout:
+ * [header: name | key-value delim | value | entry delim | ...]
+ * [header-data delimiter]
+ * [data]
  */
 class FileTemplate : public ExtraClasses::ErrorUserBase<ExtraClasses::ErrorObject>
 {
@@ -36,13 +42,29 @@ public:
 
 private:
     std::size_t m_bufferSize {9128};
-    std::vector<uint8_t> m_headerDelimiter {0x0, 0x0, 0x0, 0x0};
+    byteArray_t m_headerKeyValueDelimiter {0x1F};
+    byteArray_t m_headerEntryDelimiter {0x1E};
+    byteArray_t m_headerDataDelimiter = byteArray_t(32, 0x0);
     std::size_t m_expectedHeaderSize {0};
+
+    static bool containsSequence(const byteArray_t& data, const byteArray_t& sequence);
+    static bool containsSequence(const std::string& data, const byteArray_t& sequence);
+
+    ExtraClasses::ErrorObject validateDelimiters() const;
+    ExtraClasses::ErrorObject serializeHeader(const fileHeader_t& hdr, byteArray_t& output) const;
+    ExtraClasses::ErrorObject parseHeader(const std::string_view& input, fileHeader_t& hdr) const;
 
 protected:
     void setReadBufferSize(const std::size_t bufferSize);
-    void setHeaderDelimiter(std::vector<uint8_t>&& delim);
+    ExtraClasses::ErrorObject setHeaderDelimeters(byteArray_t&& keyValueDelim, byteArray_t&& entryDelim);
+    ExtraClasses::ErrorObject setHeaderDataDelimiter(byteArray_t&& delim);
     void setExpectedHeaderSize(const std::size_t headerSize);
+
+    std::size_t getReadBufferSize() const;
+    const byteArray_t& getHeaderKeyValueDelimiter() const;
+    const byteArray_t& getHeaderEntryDelimiter() const;
+    const byteArray_t& getHeaderDataDelimiter() const;
+    std::size_t getExpectedHeaderSize() const;
 
     /**
      * @brief processReadDataPart   Process data part read from file
