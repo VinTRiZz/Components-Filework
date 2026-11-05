@@ -59,7 +59,7 @@ protected:
      * @param bufferSize
      * @return
      */
-    virtual std::optional<int64_t> processSaveDataPart(const char* writeBuffer,
+    virtual std::optional<int64_t> processSaveDataPart(char* writeBuffer,
                                      const std::size_t bufferSize) const = 0;
 };
 

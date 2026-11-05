@@ -28,9 +28,14 @@ public:
         return processReadDataPart(buffer, byteCount);
     }
 
-    std::optional<int64_t> callProcessSaveDataPart(const std::size_t bufferSize) const {
+    std::optional<int64_t> callProcessSaveDataPart(const std::size_t bufferSize,
+                                                   std::string* writtenData = nullptr) const {
         std::vector<char> buffer(bufferSize, '\0');
-        return processSaveDataPart(buffer.data(), bufferSize);
+        const auto result = processSaveDataPart(buffer.data(), bufferSize);
+        if (writtenData && result.has_value() && result.value() > 0) {
+            writtenData->append(buffer.data(), static_cast<std::size_t>(result.value()));
+        }
+        return result;
     }
 
 protected:
@@ -40,14 +45,13 @@ protected:
         return true;
     }
 
-    std::optional<int64_t> processSaveDataPart(const char* writeBuffer, const std::size_t bufferSize) const override {
+    std::optional<int64_t> processSaveDataPart(char* writeBuffer, const std::size_t bufferSize) const override {
         ++savePartCalls;
         if (savePos >= saveData.size()) {
             return std::nullopt;
         }
         const auto chunk = std::min({saveData.size() - savePos, bufferSize, std::size_t{16}});
-        // The interface gives a const buffer, but data is expected to be written into it
-        std::copy_n(saveData.data() + savePos, chunk, const_cast<char*>(writeBuffer));
+        std::copy_n(saveData.data() + savePos, chunk, writeBuffer);
         savePos += chunk;
         return static_cast<int64_t>(chunk);
     }
@@ -225,21 +229,24 @@ TEST_F(Components_FileworkFileTemplate, ProcessSaveDataPart_ReturnsChunksUntilEx
     MinimalFileTemplate fileTemplate;
     fileTemplate.saveData = "abcdef";
 
-    auto first = fileTemplate.callProcessSaveDataPart(2);
+    std::string written;
+
+    auto first = fileTemplate.callProcessSaveDataPart(2, &written);
     ASSERT_TRUE(first.has_value());
     ASSERT_EQ(first.value(), 2);
 
-    auto second = fileTemplate.callProcessSaveDataPart(2);
+    auto second = fileTemplate.callProcessSaveDataPart(2, &written);
     ASSERT_TRUE(second.has_value());
     ASSERT_EQ(second.value(), 2);
 
-    auto third = fileTemplate.callProcessSaveDataPart(2);
+    auto third = fileTemplate.callProcessSaveDataPart(2, &written);
     ASSERT_TRUE(third.has_value());
     ASSERT_EQ(third.value(), 2);
 
-    auto end = fileTemplate.callProcessSaveDataPart(2);
+    auto end = fileTemplate.callProcessSaveDataPart(2, &written);
     ASSERT_FALSE(end.has_value());
     ASSERT_EQ(fileTemplate.savePartCalls, 4);
+    ASSERT_EQ(written, fileTemplate.saveData);
 }
 
 // ---------------- saveFile ----------------
@@ -253,7 +260,7 @@ TEST_F(Components_FileworkFileTemplate, SaveFile_WritesAllPartsAndCallsCallback)
     auto err = fileTemplate.saveFile(path("target.bin"));
     ASSERT_TRUE(err) << err.getDetailText();
 
-    ASSERT_GE(fileTemplate.savePartCalls, 2); // 2 data parts + end marker
+    ASSERT_EQ(fileTemplate.savePartCalls, 2); // one data part + end marker
     ASSERT_TRUE(fileTemplate.getError().isOk()) << fileTemplate.getError().getDetailText();
 }
 
