@@ -187,7 +187,9 @@ ExtraClasses::ErrorObject FileTemplate::readFile(const std::string_view &filePat
         iFile.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
         const std::streamsize bytesRead = iFile.gcount();
 
-        if ((bytesRead <= 0) || !processReadDataPart(buffer.data(), bytesRead)) {
+        if ((bytesRead <= 0) ||
+            !processReadDataPart(std::string_view(buffer.data(),
+                                                  static_cast<std::size_t>(bytesRead)))) {
             break;
         }
     }

@@ -69,11 +69,9 @@ protected:
     /**
      * @brief processReadDataPart   Process data part read from file
      * @param readBuffer            Buffer with data read
-     * @param byteCount             Count of bytes read
      * @return                      Must return true if read succeed
      */
-    virtual bool processReadDataPart(const char* readBuffer,
-                                     const std::size_t byteCount) = 0;
+    virtual bool processReadDataPart(const std::string_view& readBuffer) = 0;
 
     /**
      * @brief processSaveDataPart   Requrest bytes to save

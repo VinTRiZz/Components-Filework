@@ -31,8 +31,8 @@ public:
     mutable int savePartCalls {0};
     int readPartCalls {0};
 
-    bool callProcessReadDataPart(const char* buffer, const std::size_t byteCount) {
-        return processReadDataPart(buffer, byteCount);
+    bool callProcessReadDataPart(const std::string_view& buffer) {
+        return processReadDataPart(buffer);
     }
 
     std::optional<int64_t> callProcessSaveDataPart(const std::size_t bufferSize,
@@ -46,9 +46,9 @@ public:
     }
 
 protected:
-    bool processReadDataPart(const char* readBuffer, const std::size_t byteCount) override {
+    bool processReadDataPart(const std::string_view& readBuffer) override {
         ++readPartCalls;
-        readData.append(readBuffer, byteCount);
+        readData.append(readBuffer);
         return true;
     }
 
@@ -357,8 +357,8 @@ TEST_F(Components_FileworkFileTemplate, SetHeaderDataDelimiter_KeepsPreviousValu
 TEST_F(Components_FileworkFileTemplate, ProcessReadDataPart_AccumulatesData) {
     MinimalFileTemplate fileTemplate;
 
-    ASSERT_TRUE(fileTemplate.callProcessReadDataPart("abc", 3));
-    ASSERT_TRUE(fileTemplate.callProcessReadDataPart("de", 2));
+    ASSERT_TRUE(fileTemplate.callProcessReadDataPart(std::string_view("abc")));
+    ASSERT_TRUE(fileTemplate.callProcessReadDataPart(std::string_view("de")));
 
     ASSERT_EQ(fileTemplate.readData, "abcde");
     ASSERT_EQ(fileTemplate.readPartCalls, 2);
