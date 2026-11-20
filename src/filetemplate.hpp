@@ -26,6 +26,8 @@ public:
     using byteArray_t = std::vector<uint8_t>;
     using fileHeader_t = std::unordered_map<std::string, byteArray_t>;
 
+    virtual ~FileTemplate() = default;
+
     // Called before / after file opening / closing
     virtual ExtraClasses::ErrorObject filePrepare(const std::string_view& iFile, bool isReading);
 
